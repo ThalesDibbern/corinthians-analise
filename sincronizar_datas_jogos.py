@@ -133,7 +133,11 @@ HEADERS = {"x-apisports-key": API_KEY}
 # vem do ambiente. SEM a variável, o valor é o de sempre (Brasileirão) — só o `rodar_liga.py`
 # define a variável, dentro do subprocesso de cada liga.
 LEAGUE_ID = int(os.environ.get("API_FOOTBALL_LEAGUE_ID", "71"))  # 71 = Brasileirão Série A
-TEMPORADAS_PADRAO = [2026]
+# 14/12/2026 (virada 2027, `claude/arquitetura_virada_2027.md` §3): no Brasileirão a 2026
+# está toda encerrada e a temporada que importa é a 2027. Nas ligas europeias (o
+# rodar_liga.py chama este script sem --temporadas), `season=2026` é a 2026/27, que segue
+# até maio — para elas o padrão continua [2026].
+TEMPORADAS_PADRAO = [2027] if LEAGUE_ID == 71 else [2026]
 
 # Se mais que isso divergir, o aplicar exige confirmação explícita.
 LIMITE_DIVERGENCIA_PCT = 50.0
@@ -257,22 +261,29 @@ def levantar_divergencias(cur, fixtures):
     return div_jogos, div_liga
 
 
-def horarios_por_rodada(cur, rodadas):
+def horarios_por_rodada(cur, rodadas, temporada):
     """O teste de cheiro, antes e depois: quantos horários distintos cada
-    rodada tem. Menos de 3 em 10 jogos = carimbo provisório."""
+    rodada tem. Menos de 3 em 10 jogos = carimbo provisório.
+
+    14/12/2026 (virada 2027): filtra pela TEMPORADA que está sendo
+    sincronizada, pelo `jogos_liga.temporada` do mesmo fixture. Antes o
+    filtro era `data_jogo >= 2026-01-01`, e em 2027 a rodada N de 2026 e a
+    de 2027 se somariam (`rodada_numero` não é único entre anos,
+    1_ESSENCIAL §5.11)."""
     if not rodadas:
         return {}
     cur.execute(
         """
-        SELECT rodada_numero,
-               COUNT(DISTINCT fixture_id_api) AS fixtures,
-               COUNT(DISTINCT datahora_jogo) AS horarios,
-               COUNT(DISTINCT data_jogo) AS dias
-        FROM jogos
-        WHERE data_jogo >= DATE '2026-01-01' AND rodada_numero = ANY(%s)
+        SELECT j.rodada_numero,
+               COUNT(DISTINCT j.fixture_id_api) AS fixtures,
+               COUNT(DISTINCT j.datahora_jogo) AS horarios,
+               COUNT(DISTINCT j.data_jogo) AS dias
+        FROM jogos j
+        JOIN jogos_liga jl ON jl.fixture_id_api = j.fixture_id_api
+        WHERE jl.temporada = %s AND j.rodada_numero = ANY(%s)
         GROUP BY 1 ORDER BY 1
         """,
-        (list(rodadas),),
+        (temporada, list(rodadas)),
     )
     return {r[0]: (r[1], r[2], r[3]) for r in cur.fetchall()}
 
@@ -442,7 +453,7 @@ def main():
                 print(f"  escopo futuro: {len(div_jogos)}/{antes_j} linha(s) de `jogos` e "
                       f"{len(div_liga)}/{antes_l} de `jogos_liga` — o resto fica para o item 6.9")
             rodadas = {d["rodada"] for d in div_jogos if d["rodada"] is not None}
-            horarios_antes = horarios_por_rodada(cur, rodadas)
+            horarios_antes = horarios_por_rodada(cur, rodadas, temporada)
             pct = imprimir_relatorio(div_jogos, div_liga, len(fixtures), horarios_antes)
 
             if fase == "verificar":
@@ -471,7 +482,7 @@ def main():
             total_jogos += a_j
             total_liga += a_l
 
-            horarios_depois = horarios_por_rodada(cur, rodadas)
+            horarios_depois = horarios_por_rodada(cur, rodadas, temporada)
             print("-" * 78)
             print("Teste de cheiro, antes -> depois (horários distintos por rodada):")
             for rodada in sorted(k for k in rodadas if k is not None):

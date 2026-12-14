@@ -301,7 +301,7 @@ def chk_placar(cur, ctx):
     if sem_jogo:
         return [("placar_atrasado", "INFO", 0,
                  f"nenhum jogo atrasado · {len(sem_jogo)} " + texto_sem_jogo)]
-    return [("placar_atrasado", "OK", 0, f"todo jogo de 2026 com mais de {HORAS_PLACAR}h tem placar")]
+    return [("placar_atrasado", "OK", 0, f"todo jogo desde 2026 com mais de {HORAS_PLACAR}h tem placar")]
 
 
 def chk_estatistica(cur, ctx):
@@ -318,7 +318,7 @@ def chk_estatistica(cur, ctx):
         return [("estatistica_atrasada", "ALERTA", len(linhas),
                  f"jogo(s) com placar e sem estatística depois de {HORAS_ESTATISTICA}h: "
                  + listar(r[0] for r in linhas))]
-    return [("estatistica_atrasada", "OK", 0, f"todo jogo de 2026 com mais de {HORAS_ESTATISTICA}h tem estatística")]
+    return [("estatistica_atrasada", "OK", 0, f"todo jogo desde 2026 com mais de {HORAS_ESTATISTICA}h tem estatística")]
 
 
 def chk_arquivamento(cur, ctx):

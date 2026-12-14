@@ -41,6 +41,11 @@ HEADERS = {"x-apisports-key": API_KEY}
 # define a variável, dentro do subprocesso de cada liga.
 LEAGUE_ID = int(os.environ.get("API_FOOTBALL_LEAGUE_ID", "71"))  # 71 = Brasileirão Série A
 TEMPORADAS = [2022, 2023, 2024, 2025, 2026]
+# 14/12/2026 (virada 2027, `claude/arquitetura_virada_2027.md` §3): 2027 entra SÓ para o
+# Brasileirão. Nas ligas europeias (rodar_liga.py), `season=2026` é a 2026/27, que vai até
+# maio; a 2027/28 é outra virada (agosto) e não entra aqui por tabela.
+if LEAGUE_ID == 71:
+    TEMPORADAS = TEMPORADAS + [2027]
 
 
 def chamar_api(endpoint, params, tentativas=3):

@@ -99,7 +99,9 @@ API_BASE = "https://v3.football.api-sports.io"
 HEADERS = {"x-apisports-key": API_KEY}
 
 LEAGUE_ID = 71                    # Brasileirão Série A
-TEMPORADAS = [2022, 2023, 2024, 2025, 2026]  # histórico + temporada atual (plano pago libera 2025/2026)
+# 14/12/2026 (virada 2027, `claude/arquitetura_virada_2027.md` §3): 2027 entra na lista.
+# Até 25/01 isso só cria as linhas `NS` dos jogos de 2027 dos rastreados; o motor só olha 2 dias à frente.
+TEMPORADAS = [2022, 2023, 2024, 2025, 2026, 2027]  # histórico + temporada atual
 LIMITE_REQUISICOES_DIA = 7000      # margem de segurança abaixo do limite de 7.500/dia do plano novo
 
 

@@ -7342,8 +7342,46 @@ ORDEM_BLOCOS_TIME = [
 # oficial pronta, e guarda em cache por alguns minutos pra não gastar cota
 # à toa a cada vez que alguém abre a página.
 LEAGUE_ID_BRASILEIRAO = 71
-TEMPORADA_ATUAL = 2026
-_cache_tabela_brasileirao = {"dados": None, "dia": None}
+# 14/12/2026 (virada 2027, `claude/arquitetura_virada_2027.md` §3): a temporada deixou de ser
+# escrita à mão (era `TEMPORADA_ATUAL = 2026`). Agora é a temporada do jogo mais recente com
+# placar em `public.jogos_liga` — a mesma ideia da `/api/numeros-home`. Vira sozinha no 1º jogo
+# de 2027; até lá a página continua mostrando a classificação final de 2026.
+SQL_TEMPORADA_ATUAL_BRASILEIRAO = (
+    "SELECT MAX(temporada) FROM public.jogos_liga WHERE placar_mandante IS NOT NULL"
+)
+TEMPORADA_RESERVA = 2026  # só se o banco não responder e nunca tiver respondido neste processo
+_cache_temporada_atual = {"valor": None, "dia": None}
+_cache_tabela_brasileirao = {"dados": None, "dia": None, "temporada": None}
+
+
+def temporada_do_cursor(cur):
+    """A temporada atual do Brasileirão, lida pelo cursor que já está aberto."""
+    cur.execute(SQL_TEMPORADA_ATUAL_BRASILEIRAO)
+    linha = cur.fetchone()
+    return int(linha[0]) if linha and linha[0] is not None else None
+
+
+def temporada_atual_brasileirao():
+    """A temporada atual do Brasileirão, com cache por dia (fuso de Brasília). Se o banco
+    falhar, devolve o último valor que deu certo; sem nenhum, `TEMPORADA_RESERVA`."""
+    hoje = datetime.now(FUSO_BRASIL).date()
+    cache = _cache_temporada_atual
+    if cache["valor"] is not None and cache["dia"] == hoje:
+        return cache["valor"]
+    try:
+        conn = psycopg2.connect(DATABASE_URL)
+        try:
+            cur = conn.cursor()
+            valor = temporada_do_cursor(cur)
+            conn.rollback()
+        finally:
+            conn.close()
+        if valor is not None:
+            cache["valor"], cache["dia"] = valor, hoje
+            return valor
+    except Exception as e:
+        print(f"[temporada_atual] não consegui ler a temporada no banco: {e}")
+    return cache["valor"] or TEMPORADA_RESERVA
 
 
 def buscar_tabela_brasileirao():
@@ -7354,8 +7392,9 @@ def buscar_tabela_brasileirao():
     cópia - só 1 chamada à API-Football por dia (no máximo), em vez de uma
     a cada 15 minutos."""
     hoje = datetime.now(FUSO_BRASIL).date()
+    temporada = temporada_atual_brasileirao()
     cache = _cache_tabela_brasileirao
-    if cache["dados"] is not None and cache["dia"] == hoje:
+    if cache["dados"] is not None and cache["dia"] == hoje and cache["temporada"] == temporada:
         return cache["dados"]
 
     # NOVO: .strip() de proteção - se a variável de ambiente vier com espaço
@@ -7371,7 +7410,7 @@ def buscar_tabela_brasileirao():
     try:
         resposta = requests.get(
             "https://v3.football.api-sports.io/standings",
-            params={"league": LEAGUE_ID_BRASILEIRAO, "season": TEMPORADA_ATUAL},
+            params={"league": LEAGUE_ID_BRASILEIRAO, "season": temporada},
             headers={"x-apisports-key": api_key},
             timeout=15,
         )
@@ -7385,7 +7424,7 @@ def buscar_tabela_brasileirao():
             print(f"[tabela_brasileirao] API-Football retornou erro: {dados['errors']}")
             return cache["dados"] or []
         if not dados.get("response"):
-            print(f"[tabela_brasileirao] Resposta sem 'response' (temporada {TEMPORADA_ATUAL} "
+            print(f"[tabela_brasileirao] Resposta sem 'response' (temporada {temporada} "
                   f"pode ainda não estar disponível nesse plano) - corpo bruto: {dados}")
             return cache["dados"] or []
 
@@ -7410,6 +7449,7 @@ def buscar_tabela_brasileirao():
 
         cache["dados"] = tabela
         cache["dia"] = hoje
+        cache["temporada"] = temporada
         return tabela
     except (requests.RequestException, KeyError, IndexError) as e:
         print(f"[tabela_brasileirao] Falha ao buscar/interpretar a tabela: {e}")
@@ -8376,8 +8416,10 @@ def buscar_cartoes_para_suspensao(cur):
     de forma direta: zera automaticamente assim que bate 3 cartões,
     presumindo que a suspensão é cumprida em seguida - na prática isso
     equivale a "total de cartões amarelos da temporada, módulo 3". Só
-    conta a partir do início da TEMPORADA_ATUAL - a contagem de cartões
-    não carrega de um ano pro outro no Brasileirão."""
+    conta a partir do início da temporada atual - a contagem de cartões
+    não carrega de um ano pro outro no Brasileirão. (14/12/2026: a temporada
+    vem do banco, `temporada_do_cursor`, não mais de uma constante.)"""
+    temporada = temporada_do_cursor(cur) or TEMPORADA_RESERVA
     cur.execute(
         """
         SELECT c.jogador_id, j.data_jogo
@@ -8389,7 +8431,7 @@ def buscar_cartoes_para_suspensao(cur):
           AND jog.ativo = TRUE
         ORDER BY c.jogador_id, j.data_jogo ASC, j.id ASC
         """,
-        (TEMPORADA_ATUAL,),
+        (temporada,),
     )
     contagem_atual = {}
     for jogador_id, _data_jogo in cur.fetchall():
